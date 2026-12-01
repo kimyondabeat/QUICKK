@@ -1,0 +1,48 @@
+name: Build QUICKK for Windows (VST3 test build)
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure (64-bit, no extra runtime needed)
+        run: cmake -B build -A x64 -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Stage files
+        shell: pwsh
+        run: |
+          $A = "build/QUICKK_artefacts/Release"
+          New-Item -ItemType Directory -Force stage/QUICKK/Standalone | Out-Null
+          Copy-Item -Recurse "$A/VST3/QUICKK.vst3" stage/QUICKK/
+          Copy-Item "$A/Standalone/QUICKK.exe" stage/QUICKK/Standalone/
+          Copy-Item README-TEST.txt stage/QUICKK/
+          Get-ChildItem -Recurse stage | Select-Object FullName, Length
+
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path stage/QUICKK -DestinationPath QUICKK_VST3_Test_Windows.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QUICKK-VST3-Test-Windows
+          path: QUICKK_VST3_Test_Windows.zip
+
+      - name: Publish to the "test" release
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view test >/dev/null 2>&1 || gh release create test --prerelease --title "QUICKK – VST3 test build" --notes "QUICKK test build by kimyondabeat. Download QUICKK_VST3_Test_Windows.zip, unzip, and copy QUICKK.vst3 into C:\Program Files\Common Files\VST3." || true
+          gh release upload test QUICKK_VST3_Test_Windows.zip --clobber
